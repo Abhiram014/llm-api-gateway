@@ -1,0 +1,12 @@
+# Virtual environment
+.venv/
+
+# Secrets
+.env
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# Test cache
+.pytest_cache/
