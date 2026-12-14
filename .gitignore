@@ -10,3 +10,7 @@ __pycache__/
 
 # Test cache
 .pytest_cache/
+
+# Personal notes (kept private)
+DECISIONS.md
+CHALLENGES.md
