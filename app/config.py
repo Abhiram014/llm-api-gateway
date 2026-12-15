@@ -27,4 +27,11 @@ class Settings(BaseSettings):
 
     anthropic_base_url: str = "https://api.anthropic.com/v1"
     anthropic_api_key: str | None = None
+
+    @property
+    def database_url(self) -> str:
+        return (
+            f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
 settings = Settings()
