@@ -1,12 +1,11 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from app.config import settings
-from app.providers.mock import MockProvider
+from app.providers.registry import get_provider
 from app.schemas import ChatCompletionRequest, ChatCompletionResponse
 
 app = FastAPI(title=settings.app_name)
 
-mock_provider = MockProvider()
 
 @app.get("/health")
 async def get_health():
@@ -15,4 +14,9 @@ async def get_health():
 
 @app.post("/v1/chat/completions")
 async def chat_completions(request: ChatCompletionRequest) -> ChatCompletionResponse:
-    return await mock_provider.complete(request)
+    try:
+        provider = get_provider(request.model)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+
+    return await provider.complete(request)

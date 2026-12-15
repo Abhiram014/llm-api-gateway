@@ -1,12 +1,12 @@
 from app.schemas import ChatCompletionRequest, ChatCompletionResponse, Choice, Message, Usage
-
+from app.providers.base import Provider
 
 def estimate_tokens(text: str) -> int:
     """Rough token count: about 4 characters per token."""
     return max(1, len(text) // 4)
 
 
-class MockProvider:
+class MockProvider(Provider):
     """A fake provider that answers instantly. Free, no API key. Used for tests and load tests."""
 
     async def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:

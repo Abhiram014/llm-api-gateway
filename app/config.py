@@ -19,5 +19,12 @@ class Settings(BaseSettings):
     redis_host: str = "localhost"
     redis_port: int = 6379
 
+    # Providers
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_api_key: str | None = None
 
+    ollama_base_url: str = "http://localhost:11434/v1"
+
+    anthropic_base_url: str = "https://api.anthropic.com/v1"
+    anthropic_api_key: str | None = None
 settings = Settings()

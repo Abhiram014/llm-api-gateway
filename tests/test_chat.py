@@ -9,7 +9,7 @@ def test_chat_completion_returns_openai_shape():
     response = client.post(
         "/v1/chat/completions",
         json={
-            "model": "test-model",
+            "model": "mock",
             "messages": [{"role": "user", "content": "Hello gateway!"}],
         },
     )
@@ -18,7 +18,7 @@ def test_chat_completion_returns_openai_shape():
 
     body = response.json()
     assert body["object"] == "chat.completion"
-    assert body["model"] == "test-model"
+    assert body["model"] == "mock"
     assert body["choices"][0]["message"]["role"] == "assistant"
     assert body["choices"][0]["message"]["content"] == "Mock response to: Hello gateway!"
 
@@ -32,3 +32,12 @@ def test_empty_messages_returns_422():
     )
 
     assert response.status_code == 422
+
+def test_unknown_model_returns_404():
+    response = client.post(
+        "/v1/chat/completions",
+        json={"model": "banana-9000", "messages": [{"role": "user", "content": "Hi"}]},
+    )
+
+    assert response.status_code == 404
+    assert "banana-9000" in response.json()["detail"]
