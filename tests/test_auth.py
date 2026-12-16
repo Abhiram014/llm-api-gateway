@@ -41,7 +41,13 @@ def clear_overrides():
     yield
     app.dependency_overrides.clear()
 
+@pytest.fixture(autouse=True)
+def no_rate_limits(monkeypatch):
+    async def always_allow(key, capacity, per_minute, cost=1, force=False):
+        return True, float(capacity)
 
+    monkeypatch.setattr("app.rate_limit.take_from_bucket", always_allow)
+    
 def test_missing_key_returns_401():
     use_fake_database(None)
 

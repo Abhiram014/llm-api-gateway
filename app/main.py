@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import text
 
-from app.auth import require_api_key
+from app.rate_limit import enforce_token_limit, record_token_usage
 from app.config import settings
 from app.db import engine
 from app.providers.registry import get_provider
@@ -31,11 +31,13 @@ async def get_health():
 @app.post("/v1/chat/completions")
 async def chat_completions(
     request: ChatCompletionRequest,
-    api_key: ApiKey = Depends(require_api_key),
+    api_key: ApiKey = Depends(enforce_token_limit),
 ) -> ChatCompletionResponse:
     try:
         provider = get_provider(request.model)
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error))
 
-    return await provider.complete(request)
+    response = await provider.complete(request)
+    await record_token_usage(api_key, response.usage.total_tokens)
+    return response

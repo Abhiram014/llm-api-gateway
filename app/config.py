@@ -28,10 +28,18 @@ class Settings(BaseSettings):
     anthropic_base_url: str = "https://api.anthropic.com/v1"
     anthropic_api_key: str | None = None
 
+    # Rate limits (per API key)
+    rate_limit_requests_per_minute: int = 20
+    rate_limit_tokens_per_minute: int = 10000
+
     @property
     def database_url(self) -> str:
         return (
             f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
+    
+    @property
+    def redis_url(self) -> str:
+        return f"redis://{self.redis_host}:{self.redis_port}/0"
 settings = Settings()

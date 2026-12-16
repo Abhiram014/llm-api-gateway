@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth import require_api_key
+from app.rate_limit import enforce_token_limit
 from app.main import app
 from app.tables import ApiKey
 
@@ -11,8 +11,12 @@ def fake_require_api_key() -> ApiKey:
 
 
 @pytest.fixture
-def client():
-    app.dependency_overrides[require_api_key] = fake_require_api_key
+def client(monkeypatch):
+    async def no_op_record(api_key, tokens_used):
+        return None
+
+    monkeypatch.setattr("app.main.record_token_usage", no_op_record)
+    app.dependency_overrides[enforce_token_limit] = fake_require_api_key
     yield TestClient(app)
     app.dependency_overrides.clear()
 
