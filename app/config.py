@@ -43,6 +43,17 @@ class Settings(BaseSettings):
     rate_limit_requests_per_minute: int = 20
     rate_limit_tokens_per_minute: int = 10000
 
+    # Prices in USD per 1 million tokens: model -> [input price, output price].
+    # Example values only: check the providers' pricing pages and update.
+    model_prices: dict[str, list[float]] = {
+        "gpt-4o-mini": [0.15, 0.60],
+        "claude-3-5-haiksu-latest": [0.80, 4.00],
+    }
+
+    # Exact-match cache
+    cache_enabled: bool = True
+    cache_ttl_seconds: int = 3600
+
     @property
     def database_url(self) -> str:
         return (

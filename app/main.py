@@ -9,7 +9,14 @@ from app.db import engine
 from app.providers.registry import get_provider
 from app.schemas import ChatCompletionRequest, ChatCompletionResponse
 from app.tables import ApiKey, Base
+from app.cache import get_cached, is_cacheable, save_to_cache
 
+import time
+
+from fastapi import BackgroundTasks
+
+from app.costs import calculate_cost
+from app.usage_log import save_request_log
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -31,12 +38,35 @@ async def get_health():
 @app.post("/v1/chat/completions")
 async def chat_completions(
     request: ChatCompletionRequest,
+    background_tasks: BackgroundTasks,
     api_key: ApiKey = Depends(enforce_token_limit),
 ) -> ChatCompletionResponse:
+    started = time.perf_counter()
+
     try:
         get_provider(request.model)
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error))
+
+    use_cache = settings.cache_enabled and is_cacheable(request)
+
+    if use_cache:
+        cached = await get_cached(request)
+        if cached is not None:
+            background_tasks.add_task(
+                save_request_log,
+                api_key_id=api_key.id,
+                requested_model=request.model,
+                served_model=cached.model,
+                status_code=200,
+                cached=True,
+                prompt_tokens=cached.usage.prompt_tokens,
+                completion_tokens=cached.usage.completion_tokens,
+                total_tokens=cached.usage.total_tokens,
+                cost_usd=0.0,
+                latency_ms=(time.perf_counter() - started) * 1000,
+            )
+            return cached
 
     try:
         response = await complete_with_fallback(
@@ -46,7 +76,32 @@ async def chat_completions(
             base_delay=settings.retry_base_delay,
         )
     except ProviderError as error:
+        await save_request_log(
+            api_key_id=api_key.id,
+            requested_model=request.model,
+            served_model=None,
+            status_code=502,
+            latency_ms=(time.perf_counter() - started) * 1000,
+        )
         raise HTTPException(status_code=502, detail=str(error))
 
+    latency_ms = (time.perf_counter() - started) * 1000
     await record_token_usage(api_key, response.usage.total_tokens)
+
+    if use_cache and response.model == request.model:
+        background_tasks.add_task(save_to_cache, request, response)
+
+    background_tasks.add_task(
+        save_request_log,
+        api_key_id=api_key.id,
+        requested_model=request.model,
+        served_model=response.model,
+        status_code=200,
+        cached=False,
+        prompt_tokens=response.usage.prompt_tokens,
+        completion_tokens=response.usage.completion_tokens,
+        total_tokens=response.usage.total_tokens,
+        cost_usd=calculate_cost(response.model, response.usage),
+        latency_ms=latency_ms,
+    )
     return response
