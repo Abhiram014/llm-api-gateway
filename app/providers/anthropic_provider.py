@@ -1,6 +1,6 @@
 import httpx
 
-from app.providers.base import Provider
+from app.providers.base import Provider, post_json
 from app.schemas import ChatCompletionRequest, ChatCompletionResponse, Choice, Message, Usage
 
 ANTHROPIC_VERSION = "2023-06-01"
@@ -63,6 +63,8 @@ def from_anthropic_response(data: dict) -> ChatCompletionResponse:
 class AnthropicProvider(Provider):
     """Talks to Anthropic's Messages API, translating to and from our format."""
 
+    name = "anthropic"
+
     def __init__(
         self,
         api_key: str | None,
@@ -75,13 +77,15 @@ class AnthropicProvider(Provider):
         self.client = client or httpx.AsyncClient(timeout=timeout)
 
     async def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
-        response = await self.client.post(
+        headers = {"anthropic-version": ANTHROPIC_VERSION}
+        if self.api_key:
+            headers["x-api-key"] = self.api_key
+
+        data = await post_json(
+            self.client,
+            self.name,
             f"{self.base_url}/messages",
-            headers={
-                "x-api-key": self.api_key or "",
-                "anthropic-version": ANTHROPIC_VERSION,
-            },
-            json=to_anthropic_request(request),
+            headers,
+            to_anthropic_request(request),
         )
-        response.raise_for_status()
-        return from_anthropic_response(response.json())
+        return from_anthropic_response(data)

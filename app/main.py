@@ -1,8 +1,8 @@
 from contextlib import asynccontextmanager
-
+from app.providers.base import ProviderError
 from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import text
-
+from app.resilience import complete_with_fallback
 from app.rate_limit import enforce_token_limit, record_token_usage
 from app.config import settings
 from app.db import engine
@@ -34,10 +34,19 @@ async def chat_completions(
     api_key: ApiKey = Depends(enforce_token_limit),
 ) -> ChatCompletionResponse:
     try:
-        provider = get_provider(request.model)
+        get_provider(request.model)
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error))
 
-    response = await provider.complete(request)
+    try:
+        response = await complete_with_fallback(
+            request,
+            settings.fallback_models.get(request.model, []),
+            max_attempts=settings.retry_max_attempts,
+            base_delay=settings.retry_base_delay,
+        )
+    except ProviderError as error:
+        raise HTTPException(status_code=502, detail=str(error))
+
     await record_token_usage(api_key, response.usage.total_tokens)
     return response

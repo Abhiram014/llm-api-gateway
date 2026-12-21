@@ -13,6 +13,7 @@ openai_provider = OpenAIProvider(
 ollama_provider = OpenAIProvider(
     base_url=settings.ollama_base_url,
     api_key="ollama",
+    name="ollama"
 )
 
 anthropic_provider = AnthropicProvider(

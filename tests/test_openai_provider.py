@@ -4,6 +4,8 @@ import json
 import httpx
 import pytest
 
+from app.providers.base import ProviderError
+
 from app.providers.openai_provider import OpenAIProvider
 from app.schemas import ChatCompletionRequest
 
@@ -66,5 +68,5 @@ def test_openai_provider_raises_on_error_reply():
     provider = OpenAIProvider(base_url="https://api.openai.com/v1", api_key="bad", client=client)
     request = ChatCompletionRequest(model="gpt-4o-mini", messages=[{"role": "user", "content": "Hi"}])
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(ProviderError):
         asyncio.run(provider.complete(request))

@@ -15,6 +15,17 @@ class Settings(BaseSettings):
     postgres_host: str = "localhost"
     postgres_port: int = 5432
 
+    # Retries
+    retry_max_attempts: int = 3
+    retry_base_delay: float = 0.5
+    
+    # Fallbacks: model -> backup models to try, in order
+    fallback_models: dict[str, list[str]] = {"llama3.2:1b": ["mock"]}
+
+    # Circuit breaker
+    breaker_failure_threshold: int = 5
+    breaker_reset_seconds: float = 30.0
+
     # Redis
     redis_host: str = "localhost"
     redis_port: int = 6379
