@@ -54,6 +54,13 @@ class Settings(BaseSettings):
     cache_enabled: bool = True
     cache_ttl_seconds: int = 3600
 
+    # Semantic cache (embeddings come from Ollama)
+    embedding_model: str = "nomic-embed-text"
+    ollama_embed_url: str = "http://localhost:11434/api/embed"
+
+    semantic_cache_enabled: bool = True
+    semantic_cache_threshold: float = 0.82
+
     @property
     def database_url(self) -> str:
         return (

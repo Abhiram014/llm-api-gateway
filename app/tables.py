@@ -29,6 +29,8 @@ class RequestLog(Base):
     served_model: Mapped[str | None] = mapped_column(String(100))
     status_code: Mapped[int] = mapped_column(Integer)
     cached: Mapped[bool] = mapped_column(Boolean, default=False)
+    cache_type: Mapped[str | None] = mapped_column(String(20))
+    cache_similarity: Mapped[float | None] = mapped_column(Float)
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
     total_tokens: Mapped[int] = mapped_column(Integer, default=0)

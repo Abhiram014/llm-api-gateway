@@ -10,8 +10,8 @@ from app.providers.registry import get_provider
 from app.schemas import ChatCompletionRequest, ChatCompletionResponse
 from app.tables import ApiKey, Base
 from app.cache import get_cached, is_cacheable, save_to_cache
-
 import time
+from app.semantic_cache import SCHEMA_STATEMENTS, find_similar, save_semantic
 
 from fastapi import BackgroundTasks
 
@@ -23,6 +23,8 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as connection:
         await connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await connection.run_sync(Base.metadata.create_all)
+        for statement in SCHEMA_STATEMENTS:
+            await connection.execute(text(statement))
     yield
     await engine.dispose()
 
@@ -50,23 +52,34 @@ async def chat_completions(
 
     use_cache = settings.cache_enabled and is_cacheable(request)
 
+    def log_cache_hit(cached_response, cache_type, similarity=None):
+        background_tasks.add_task(
+            save_request_log,
+            api_key_id=api_key.id,
+            requested_model=request.model,
+            served_model=cached_response.model,
+            status_code=200,
+            cached=True,
+            cache_type=cache_type,
+            cache_similarity=similarity,
+            prompt_tokens=cached_response.usage.prompt_tokens,
+            completion_tokens=cached_response.usage.completion_tokens,
+            total_tokens=cached_response.usage.total_tokens,
+            cost_usd=0.0,
+            latency_ms=(time.perf_counter() - started) * 1000,
+        )
+
     if use_cache:
         cached = await get_cached(request)
         if cached is not None:
-            background_tasks.add_task(
-                save_request_log,
-                api_key_id=api_key.id,
-                requested_model=request.model,
-                served_model=cached.model,
-                status_code=200,
-                cached=True,
-                prompt_tokens=cached.usage.prompt_tokens,
-                completion_tokens=cached.usage.completion_tokens,
-                total_tokens=cached.usage.total_tokens,
-                cost_usd=0.0,
-                latency_ms=(time.perf_counter() - started) * 1000,
-            )
+            log_cache_hit(cached, "exact")
             return cached
+
+        if settings.semantic_cache_enabled:
+            hit = await find_similar(request)
+            if hit is not None:
+                log_cache_hit(hit.response, "semantic", hit.similarity)
+                return hit.response
 
     try:
         response = await complete_with_fallback(
@@ -90,6 +103,8 @@ async def chat_completions(
 
     if use_cache and response.model == request.model:
         background_tasks.add_task(save_to_cache, request, response)
+        if settings.semantic_cache_enabled:
+            background_tasks.add_task(save_semantic, request, response)
 
     background_tasks.add_task(
         save_request_log,

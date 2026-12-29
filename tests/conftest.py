@@ -22,3 +22,16 @@ def no_real_cache(monkeypatch):
 
     monkeypatch.setattr("app.main.get_cached", always_miss)
     monkeypatch.setattr("app.main.save_to_cache", skip_save)
+
+@pytest.fixture(autouse=True)
+def no_real_semantic_cache(monkeypatch):
+    """Tests shouldn't call Ollama for embeddings or touch the semantic_cache table."""
+
+    async def always_miss(request):
+        return None
+
+    async def skip_save(request, response):
+        return None
+
+    monkeypatch.setattr("app.main.find_similar", always_miss)
+    monkeypatch.setattr("app.main.save_semantic", skip_save)
