@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 
 from app.circuit_breaker import CircuitBreaker
 from app.config import settings
+from app.metrics import BREAKER_OPEN
 from app.providers.base import Provider, ProviderError
 from app.providers.registry import get_provider
 from app.schemas import ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse
@@ -22,6 +23,11 @@ def get_breaker(provider_name: str) -> CircuitBreaker:
             reset_seconds=settings.breaker_reset_seconds,
         )
     return _breakers[provider_name]
+
+
+def publish_breaker_state(provider_name: str, breaker: CircuitBreaker) -> None:
+    """Expose the breaker state to Prometheus: 1 if open or half-open, 0 if closed."""
+    BREAKER_OPEN.labels(provider=provider_name).set(0 if breaker.state == "closed" else 1)
 
 
 async def complete_with_retries(
@@ -73,6 +79,7 @@ async def complete_with_fallback(
             )
         except ProviderError as error:
             breaker.record_failure()
+            publish_breaker_state(provider.name, breaker)
             last_error = error
             logger.warning(
                 "Model %s failed (%s); breaker for %s is %s",
@@ -84,6 +91,7 @@ async def complete_with_fallback(
             continue
 
         breaker.record_success()
+        publish_breaker_state(provider.name, breaker)
         return response
 
     raise last_error
@@ -141,9 +149,11 @@ async def open_stream(
                 continue
 
             breaker.record_success()
+            publish_breaker_state(provider.name, breaker)
             return first, chunks
 
         breaker.record_failure()
+        publish_breaker_state(provider.name, breaker)
         logger.warning(
             "Model %s failed to start streaming (%s); breaker for %s is %s",
             model,

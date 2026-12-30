@@ -2,12 +2,15 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.cache import get_cached, is_cacheable, save_to_cache
 from app.config import settings
 from app.costs import calculate_cost
 from app.db import engine
+from app.health import readiness
+from app.metrics import CACHE_HITS, FALLBACKS, TOKENS, metrics_middleware, metrics_response
 from app.providers.base import ProviderError
 from app.providers.registry import get_provider
 from app.rate_limit import enforce_token_limit, record_token_usage
@@ -31,11 +34,25 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app.middleware("http")(metrics_middleware)
+
+
+@app.get("/metrics")
+async def get_metrics():
+    """Live counters for Prometheus to collect."""
+    return metrics_response()
 
 
 @app.get("/health")
 async def get_health():
     return {"status": "ok", "environment": settings.environment}
+
+
+@app.get("/ready")
+async def get_ready():
+    """Readiness: can the gateway serve requests right now? (503 if Postgres is down.)"""
+    body, status_code = await readiness()
+    return JSONResponse(body, status_code=status_code)
 
 
 @app.post("/v1/chat/completions")
@@ -58,6 +75,7 @@ async def chat_completions(
     use_cache = settings.cache_enabled and is_cacheable(request)
 
     def log_cache_hit(cached_response, cache_type, similarity=None):
+        CACHE_HITS.labels(cache_type=cache_type).inc()
         background_tasks.add_task(
             save_request_log,
             api_key_id=api_key.id,
@@ -110,6 +128,11 @@ async def chat_completions(
         background_tasks.add_task(save_to_cache, request, response)
         if settings.semantic_cache_enabled:
             background_tasks.add_task(save_semantic, request, response)
+
+    if response.model != request.model:
+        FALLBACKS.labels(requested_model=request.model, served_model=response.model).inc()
+    TOKENS.labels(model=response.model, kind="prompt").inc(response.usage.prompt_tokens)
+    TOKENS.labels(model=response.model, kind="completion").inc(response.usage.completion_tokens)
 
     background_tasks.add_task(
         save_request_log,

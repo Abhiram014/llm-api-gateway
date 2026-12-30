@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from app.config import settings
 from app.costs import calculate_cost
+from app.metrics import TOKENS
 from app.providers.base import ProviderError
 from app.providers.mock import estimate_tokens
 from app.rate_limit import record_token_usage
@@ -135,6 +136,8 @@ async def _record_stream(
         latency_ms,
         usage.total_tokens,
     )
+    TOKENS.labels(model=served_model, kind="prompt").inc(usage.prompt_tokens)
+    TOKENS.labels(model=served_model, kind="completion").inc(usage.completion_tokens)
     await record_token_usage(api_key, usage.total_tokens)
     await save_request_log(
         api_key_id=api_key.id,
