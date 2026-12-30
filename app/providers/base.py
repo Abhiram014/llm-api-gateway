@@ -19,7 +19,9 @@ RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 class ProviderError(Exception):
     """A provider failed. `retryable` says whether trying again might work."""
 
-    def __init__(self, provider: str, message: str, retryable: bool, status_code: int | None = None):
+    def __init__(
+        self, provider: str, message: str, retryable: bool, status_code: int | None = None
+    ):
         super().__init__(f"{provider}: {message}")
         self.provider = provider
         self.retryable = retryable
@@ -117,7 +119,7 @@ async def stream_sse_chunks(
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):
                     continue
-                data = line[len("data:"):].strip()
+                data = line[len("data:") :].strip()
                 if data == "[DONE]":
                     return
                 yield ChatCompletionChunk.model_validate_json(data)

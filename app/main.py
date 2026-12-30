@@ -1,23 +1,23 @@
-from contextlib import asynccontextmanager
-from app.providers.base import ProviderError
-from fastapi import Depends, FastAPI, HTTPException
-from sqlalchemy import text
-from app.resilience import complete_with_fallback
-from app.rate_limit import enforce_token_limit, record_token_usage
-from app.config import settings
-from app.db import engine
-from app.providers.registry import get_provider
-from app.schemas import ChatCompletionRequest, ChatCompletionResponse
-from app.tables import ApiKey, Base
-from app.cache import get_cached, is_cacheable, save_to_cache
 import time
-from app.semantic_cache import SCHEMA_STATEMENTS, find_similar, save_semantic
+from contextlib import asynccontextmanager
 
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from sqlalchemy import text
 
+from app.cache import get_cached, is_cacheable, save_to_cache
+from app.config import settings
 from app.costs import calculate_cost
-from app.usage_log import save_request_log
+from app.db import engine
+from app.providers.base import ProviderError
+from app.providers.registry import get_provider
+from app.rate_limit import enforce_token_limit, record_token_usage
+from app.resilience import complete_with_fallback
+from app.schemas import ChatCompletionRequest, ChatCompletionResponse
+from app.semantic_cache import SCHEMA_STATEMENTS, find_similar, save_semantic
 from app.streaming import stream_chat
+from app.tables import ApiKey, Base
+from app.usage_log import save_request_log
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

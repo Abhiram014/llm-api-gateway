@@ -17,6 +17,7 @@ CHAT_BODY = {"model": "mock", "messages": [{"role": "user", "content": "Hi"}]}
 
 # ---------- Helpers ----------
 
+
 def run_with_redis(scenario):
     """Run an async scenario against the real Redis, or skip if Redis isn't running."""
 
@@ -49,6 +50,7 @@ def client():
 
 
 # ---------- The bucket itself (real Redis) ----------
+
 
 def test_bucket_allows_capacity_then_refuses():
     async def scenario():
@@ -93,6 +95,7 @@ def test_bucket_refills_over_time():
 
 # ---------- Fail open (no Redis needed) ----------
 
+
 def test_fails_open_when_redis_errors(monkeypatch):
     async def broken_script(**kwargs):
         raise RedisError("Redis is down")
@@ -106,6 +109,7 @@ def test_fails_open_when_redis_errors(monkeypatch):
 
 
 # ---------- The endpoint (fake bucket, no Redis needed) ----------
+
 
 def test_request_limit_returns_429_with_retry_after(client, monkeypatch):
     async def empty_bucket(key, capacity, per_minute, cost=1, force=False):

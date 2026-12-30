@@ -3,12 +3,11 @@ import logging
 import random
 from collections.abc import AsyncIterator
 
-from app.providers.base import Provider, ProviderError
-from app.schemas import ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse
-from app.providers.registry import get_provider
-
 from app.circuit_breaker import CircuitBreaker
 from app.config import settings
+from app.providers.base import Provider, ProviderError
+from app.providers.registry import get_provider
+from app.schemas import ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +44,13 @@ async def complete_with_retries(
             )
             await asyncio.sleep(delay)
 
-async def complete_with_fallback(request: ChatCompletionRequest,fallback_models: list[str],
-    max_attempts: int = 3,base_delay: float = 0.5,) -> ChatCompletionResponse:
+
+async def complete_with_fallback(
+    request: ChatCompletionRequest,
+    fallback_models: list[str],
+    max_attempts: int = 3,
+    base_delay: float = 0.5,
+) -> ChatCompletionResponse:
     """Try the requested model, then each fallback, skipping providers whose circuit is open."""
     models = [request.model, *fallback_models]
     last_error = None
@@ -57,18 +61,25 @@ async def complete_with_fallback(request: ChatCompletionRequest,fallback_models:
 
         if not breaker.allow_request():
             logger.warning("Circuit open for %s: skipping %s", provider.name, model)
-            last_error = ProviderError(provider.name, "circuit open (recently failing)", retryable=True)
+            last_error = ProviderError(
+                provider.name, "circuit open (recently failing)", retryable=True
+            )
             continue
 
         attempt_request = request.model_copy(update={"model": model})
         try:
-            response = await complete_with_retries(provider, attempt_request, max_attempts, base_delay)
+            response = await complete_with_retries(
+                provider, attempt_request, max_attempts, base_delay
+            )
         except ProviderError as error:
             breaker.record_failure()
             last_error = error
             logger.warning(
                 "Model %s failed (%s); breaker for %s is %s",
-                model, error, provider.name, breaker.state,
+                model,
+                error,
+                provider.name,
+                breaker.state,
             )
             continue
 
@@ -99,7 +110,9 @@ async def open_stream(
 
         if not breaker.allow_request():
             logger.warning("Circuit open for %s: skipping %s", provider.name, model)
-            last_error = ProviderError(provider.name, "circuit open (recently failing)", retryable=True)
+            last_error = ProviderError(
+                provider.name, "circuit open (recently failing)", retryable=True
+            )
             continue
 
         attempt_request = request.model_copy(update={"model": model})
@@ -108,7 +121,9 @@ async def open_stream(
             try:
                 first = await anext(chunks)
             except StopAsyncIteration:
-                last_error = ProviderError(provider.name, "returned an empty stream", retryable=True)
+                last_error = ProviderError(
+                    provider.name, "returned an empty stream", retryable=True
+                )
                 break
             except ProviderError as error:
                 last_error = error
@@ -116,7 +131,11 @@ async def open_stream(
                     break
                 delay = random.uniform(0, base_delay * 2 ** (attempt - 1))
                 logger.warning(
-                    "%s (stream attempt %d/%d), retrying in %.2fs", error, attempt, max_attempts, delay
+                    "%s (stream attempt %d/%d), retrying in %.2fs",
+                    error,
+                    attempt,
+                    max_attempts,
+                    delay,
                 )
                 await asyncio.sleep(delay)
                 continue
@@ -127,7 +146,10 @@ async def open_stream(
         breaker.record_failure()
         logger.warning(
             "Model %s failed to start streaming (%s); breaker for %s is %s",
-            model, last_error, provider.name, breaker.state,
+            model,
+            last_error,
+            provider.name,
+            breaker.state,
         )
 
     raise last_error

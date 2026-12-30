@@ -35,9 +35,28 @@ SCHEMA_STATEMENTS = [
 ]
 
 NEGATION_WORDS = {
-    "not", "no", "never", "none", "nor", "without", "cannot",
-    "don't", "doesn't", "didn't", "isn't", "aren't", "wasn't", "weren't",
-    "can't", "won't", "wouldn't", "shouldn't", "couldn't", "dont", "cant", "wont",
+    "not",
+    "no",
+    "never",
+    "none",
+    "nor",
+    "without",
+    "cannot",
+    "don't",
+    "doesn't",
+    "didn't",
+    "isn't",
+    "aren't",
+    "wasn't",
+    "weren't",
+    "can't",
+    "won't",
+    "wouldn't",
+    "shouldn't",
+    "couldn't",
+    "dont",
+    "cant",
+    "wont",
 }
 
 
@@ -48,6 +67,7 @@ class SemanticHit(NamedTuple):
 
 
 # ---------- Rules ----------
+
 
 def split_request(request: ChatCompletionRequest) -> tuple[str, str] | None:
     """Return (question, system_prompt) if this request is safe for the semantic cache, else None."""
@@ -71,6 +91,7 @@ def has_negation(sentence: str) -> bool:
 def negation_mismatch(first: str, second: str) -> bool:
     """True if exactly one of the two sentences contains a negation."""
     return has_negation(first) != has_negation(second)
+
 
 def _words(sentence: str) -> list[str]:
     return re.findall(r"[a-z0-9']+", sentence.lower().replace("\u2019", "'"))
@@ -97,7 +118,9 @@ def guard_blocks(first: str, second: str) -> bool:
     """Should this match be refused even though the vectors are close?"""
     return negation_mismatch(first, second) or small_difference(first, second)
 
+
 # ---------- Helpers ----------
+
 
 def _hash(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
@@ -160,7 +183,9 @@ async def find_similar(request: ChatCompletionRequest) -> SemanticHit | None:
     if guard_blocks(question, row.question):
         logger.warning(
             "Guard blocked a semantic hit (%.3f): %r vs %r",
-            row.similarity, question, row.question,
+            row.similarity,
+            question,
+            row.question,
         )
         return None
 

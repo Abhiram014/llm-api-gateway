@@ -4,7 +4,9 @@ import time
 class CircuitBreaker:
     """Stops calling a provider that keeps failing, then tests it again after a cool-down."""
 
-    def __init__(self, failure_threshold: int = 5, reset_seconds: float = 30.0, clock=time.monotonic):
+    def __init__(
+        self, failure_threshold: int = 5, reset_seconds: float = 30.0, clock=time.monotonic
+    ):
         self.failure_threshold = failure_threshold
         self.reset_seconds = reset_seconds
         self.clock = clock

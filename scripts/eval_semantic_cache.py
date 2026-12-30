@@ -34,10 +34,7 @@ async def main():
     vectors = {text: await embed(text) for text in texts}
 
     def score(pairs, guard):
-        return [
-            (a, b, cosine_similarity(vectors[a], vectors[b]), guard(a, b))
-            for a, b in pairs
-        ]
+        return [(a, b, cosine_similarity(vectors[a], vectors[b]), guard(a, b)) for a, b in pairs]
 
     def table(title, positives_pairs, negatives_pairs):
         print(title)
@@ -56,10 +53,14 @@ async def main():
         return both_pos, both_neg
 
     positives, negatives = table(
-        f"MAIN SET ({len(SHOULD_MATCH)} match / {len(SHOULD_NOT_MATCH)} not)", SHOULD_MATCH, SHOULD_NOT_MATCH
+        f"MAIN SET ({len(SHOULD_MATCH)} match / {len(SHOULD_NOT_MATCH)} not)",
+        SHOULD_MATCH,
+        SHOULD_NOT_MATCH,
     )
     table(
-        f"HELD-OUT SET ({len(HOLDOUT_MATCH)} match / {len(HOLDOUT_NOT_MATCH)} not)", HOLDOUT_MATCH, HOLDOUT_NOT_MATCH
+        f"HELD-OUT SET ({len(HOLDOUT_MATCH)} match / {len(HOLDOUT_NOT_MATCH)} not)",
+        HOLDOUT_MATCH,
+        HOLDOUT_NOT_MATCH,
     )
 
     print("Real paraphrases the guards wrongly block (main set):")
@@ -70,6 +71,7 @@ async def main():
     print("\nLook-alikes that still get through both guards (main set), most similar first:")
     for a, b, similarity, blocked in sorted(negatives, key=lambda row: -row[2]):
         if not blocked:
-            print(f"  {similarity:.3f}  {a!r} / {b!r}")     
+            print(f"  {similarity:.3f}  {a!r} / {b!r}")
+
 
 asyncio.run(main())

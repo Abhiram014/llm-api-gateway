@@ -18,9 +18,7 @@ def to_anthropic_request(request: ChatCompletionRequest) -> dict:
     """Translate our OpenAI-style request into Anthropic's format."""
     system_parts = [m.content for m in request.messages if m.role == "system"]
     chat_messages = [
-        {"role": m.role, "content": m.content}
-        for m in request.messages
-        if m.role != "system"
+        {"role": m.role, "content": m.content} for m in request.messages if m.role != "system"
     ]
 
     body = {

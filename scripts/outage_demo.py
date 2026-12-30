@@ -24,7 +24,9 @@ async def main(total: int):
                 who = response.json()["model"]
             else:
                 who = response.json()["detail"]
-            print(f"Request {i}: {response.status_code}  answered by: {who:<14} {elapsed_ms:6.0f} ms")
+            print(
+                f"Request {i}: {response.status_code}  answered by: {who:<14} {elapsed_ms:6.0f} ms"
+            )
 
 
 asyncio.run(main(int(sys.argv[1]) if len(sys.argv) > 1 else 8))

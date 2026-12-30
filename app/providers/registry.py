@@ -1,8 +1,8 @@
 from app.config import settings
+from app.providers.anthropic_provider import AnthropicProvider
 from app.providers.base import Provider
 from app.providers.mock import MockProvider
 from app.providers.openai_provider import OpenAIProvider
-from app.providers.anthropic_provider import AnthropicProvider
 
 mock_provider = MockProvider()
 openai_provider = OpenAIProvider(
@@ -10,11 +10,7 @@ openai_provider = OpenAIProvider(
     api_key=settings.openai_api_key,
 )
 
-ollama_provider = OpenAIProvider(
-    base_url=settings.ollama_base_url,
-    api_key="ollama",
-    name="ollama"
-)
+ollama_provider = OpenAIProvider(base_url=settings.ollama_base_url, api_key="ollama", name="ollama")
 
 anthropic_provider = AnthropicProvider(
     api_key=settings.anthropic_api_key,

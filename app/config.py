@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     # Retries
     retry_max_attempts: int = 3
     retry_base_delay: float = 0.5
-    
+
     # Fallbacks: model -> backup models to try, in order
     fallback_models: dict[str, list[str]] = {"llama3.2:1b": ["mock"]}
 
@@ -67,8 +67,10 @@ class Settings(BaseSettings):
             f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
-    
+
     @property
     def redis_url(self) -> str:
         return f"redis://{self.redis_host}:{self.redis_port}/0"
+
+
 settings = Settings()

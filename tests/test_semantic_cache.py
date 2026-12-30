@@ -20,10 +20,13 @@ from app.tables import ApiKey
 
 
 def ask(content: str, **extra) -> ChatCompletionRequest:
-    return ChatCompletionRequest(model="mock", messages=[{"role": "user", "content": content}], **extra)
+    return ChatCompletionRequest(
+        model="mock", messages=[{"role": "user", "content": content}], **extra
+    )
 
 
 # ---------- Guards ----------
+
 
 def test_negation_mismatch():
     assert negation_mismatch("Cancel my order", "Don't cancel my order")
@@ -52,6 +55,7 @@ def test_guard_blocks_combines_both_guards():
 
 # ---------- Which requests are eligible ----------
 
+
 def test_split_request_rules():
     assert split_request(ask("Hi")) == ("Hi", "")
     assert split_request(ask("Hi", temperature=0.7)) is None
@@ -78,6 +82,7 @@ def test_split_request_rules():
 
 # ---------- Fail open ----------
 
+
 def test_find_similar_fails_open_when_embedding_fails(monkeypatch):
     async def broken_embed(text):
         raise EmbeddingError("Ollama is down")
@@ -88,6 +93,7 @@ def test_find_similar_fails_open_when_embedding_fails(monkeypatch):
 
 
 # ---------- Endpoint ----------
+
 
 def test_semantic_hit_skips_the_provider(monkeypatch):
     body = {"model": "mock", "messages": [{"role": "user", "content": "Explain Redis to me"}]}

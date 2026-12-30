@@ -10,9 +10,7 @@ async def main(name: str):
     key = generate_api_key()
 
     async with SessionLocal() as session:
-        session.add(
-            ApiKey(name=name, key_prefix=key[:10], key_hash=hash_api_key(key))
-        )
+        session.add(ApiKey(name=name, key_prefix=key[:10], key_hash=hash_api_key(key)))
         await session.commit()
 
     await engine.dispose()

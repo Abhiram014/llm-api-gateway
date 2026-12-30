@@ -1,7 +1,9 @@
 import asyncio
-from app.config import settings
+
 import pytest
+
 from app import resilience
+from app.config import settings
 from app.providers.base import Provider, ProviderError
 from app.providers.mock import MockProvider
 from app.resilience import complete_with_retries
@@ -9,11 +11,13 @@ from app.schemas import ChatCompletionRequest
 
 REQUEST = ChatCompletionRequest(model="mock", messages=[{"role": "user", "content": "Hi"}])
 
+
 @pytest.fixture(autouse=True)
 def fresh_breakers():
     resilience._breakers.clear()
     yield
     resilience._breakers.clear()
+
 
 class FlakyProvider(Provider):
     """Fails the first `failures` calls, then answers like the Mock."""
@@ -58,6 +62,7 @@ def test_does_not_retry_permanent_errors():
 
     assert provider.calls == 1
 
+
 def test_falls_back_when_primary_fails(monkeypatch):
     broken = FlakyProvider(failures=100)
     providers = {"primary": broken, "backup": MockProvider()}
@@ -82,6 +87,7 @@ def test_raises_when_every_model_fails(monkeypatch):
         asyncio.run(
             resilience.complete_with_fallback(request, ["backup"], max_attempts=2, base_delay=0)
         )
+
 
 def test_skips_provider_with_open_circuit(monkeypatch):
     primary = FlakyProvider(failures=0)

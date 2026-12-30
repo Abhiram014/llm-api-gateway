@@ -2,7 +2,10 @@ SHOULD_MATCH = [
     ("What is Redis?", "Explain Redis to me"),
     ("How do I reset my password?", "I forgot my password, how can I change it?"),
     ("What's the capital of France?", "Which city is the capital of France?"),
-    ("How do I install Python on Windows?", "What are the steps to install Python on a Windows PC?"),
+    (
+        "How do I install Python on Windows?",
+        "What are the steps to install Python on a Windows PC?",
+    ),
     ("Translate 'good morning' into Spanish", "How do you say 'good morning' in Spanish?"),
     ("What is a load balancer?", "Explain what a load balancer does"),
     ("How many days are in a leap year?", "A leap year has how many days?"),
@@ -13,7 +16,10 @@ SHOULD_MATCH = [
     ("Can you recommend a good sci-fi book?", "Suggest a good science fiction novel"),
     ("How do I cancel my subscription?", "What's the process to cancel my subscription?"),
     ("What time zone is New York in?", "Which time zone does New York use?"),
-    ("How do I horizontally center a div in CSS?", "What's the way to center a div horizontally using CSS?"),
+    (
+        "How do I horizontally center a div in CSS?",
+        "What's the way to center a div horizontally using CSS?",
+    ),
     ("What is machine learning?", "Give me a simple explanation of machine learning"),
     ("How long should I boil an egg?", "How many minutes do you boil an egg for?"),
     ("What does HTTP stand for?", "What is the full form of HTTP?"),
@@ -23,7 +29,10 @@ SHOULD_MATCH = [
     ("Who wrote Romeo and Juliet?", "Who is the author of Romeo and Juliet?"),
     ("Explain photosynthesis", "How does photosynthesis work?"),
     ("I can't log in to my account", "I'm unable to sign in to my account"),
-    ("How do I convert Celsius to Fahrenheit?", "What's the formula to turn Celsius into Fahrenheit?"),
+    (
+        "How do I convert Celsius to Fahrenheit?",
+        "What's the formula to turn Celsius into Fahrenheit?",
+    ),
 ]
 
 SHOULD_NOT_MATCH = [
@@ -38,7 +47,10 @@ SHOULD_NOT_MATCH = [
     ("How do I increase the font size?", "How do I decrease the font size?"),
     ("Convert Celsius to Fahrenheit", "Convert Fahrenheit to Celsius"),
     ("Write a short poem about the ocean", "Write a short poem about the desert"),
-    ("What is the difference between TCP and UDP?", "What is the difference between HTTP and HTTPS?"),
+    (
+        "What is the difference between TCP and UDP?",
+        "What is the difference between HTTP and HTTPS?",
+    ),
     ("Turn on dark mode", "Turn off dark mode"),
     ("How many days are in a leap year?", "How many days are in a regular year?"),
     ("Order 2 large pizzas", "Order 3 large pizzas"),
@@ -59,7 +71,10 @@ HOLDOUT_MATCH = [
     ("How do I delete a file in Linux?", "What's the command to remove a file on Linux?"),
     ("What is the speed of light?", "How fast does light travel?"),
     ("Recommend a good laptop for programming", "Which laptop should I buy for coding?"),
-    ("How do I take a screenshot on Windows?", "What's the shortcut to capture my screen in Windows?"),
+    (
+        "How do I take a screenshot on Windows?",
+        "What's the shortcut to capture my screen in Windows?",
+    ),
     ("What is inflation?", "Explain inflation in simple terms"),
 ]
 

@@ -23,6 +23,7 @@ def make_request(**overrides) -> ChatCompletionRequest:
 
 # ---------- Cache key ----------
 
+
 def test_same_request_gives_same_key():
     assert cache_key(make_request()) == cache_key(make_request())
 
@@ -54,6 +55,7 @@ def test_only_non_random_requests_are_cacheable():
 
 # ---------- Fail open ----------
 
+
 class BrokenRedis:
     async def get(self, *args, **kwargs):
         raise RedisError("Redis is down")
@@ -72,6 +74,7 @@ def test_cache_fails_open_when_redis_is_down(monkeypatch):
 
 
 # ---------- Cost ----------
+
 
 def test_cost_uses_the_price_list(monkeypatch):
     monkeypatch.setattr(settings, "model_prices", {"paid-model": [1.0, 2.0]})
@@ -94,6 +97,7 @@ def test_unknown_model_costs_zero():
 
 
 # ---------- Endpoint ----------
+
 
 def test_cache_hit_skips_the_provider(monkeypatch):
     body = {"model": "mock", "messages": [{"role": "user", "content": "Hi"}]}

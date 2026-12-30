@@ -1,14 +1,13 @@
+import logging
 import math
 
 from fastapi import Depends, HTTPException
+from redis.exceptions import RedisError
 
 from app.auth import require_api_key
 from app.config import settings
 from app.redis_client import redis_client
 from app.tables import ApiKey
-import logging
-
-from redis.exceptions import RedisError
 
 logger = logging.getLogger(__name__)
 

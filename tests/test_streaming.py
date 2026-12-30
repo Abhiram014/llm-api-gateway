@@ -45,10 +45,11 @@ def client():
 
 
 def parse_sse(text: str) -> list[str]:
-    return [line[len("data: "):] for line in text.splitlines() if line.startswith("data: ")]
+    return [line[len("data: ") :] for line in text.splitlines() if line.startswith("data: ")]
 
 
 # ---------- Providers ----------
+
 
 def test_mock_streams_the_same_reply_word_by_word():
     chunks = asyncio.run(collect(MockProvider().stream(REQUEST)))
@@ -81,7 +82,9 @@ def test_openai_provider_parses_server_sent_events():
         api_key="sk-test",
         client=httpx.AsyncClient(transport=httpx.MockTransport(fake_openai)),
     )
-    chunks = asyncio.run(collect(provider.stream(REQUEST.model_copy(update={"model": "gpt-4o-mini"}))))
+    chunks = asyncio.run(
+        collect(provider.stream(REQUEST.model_copy(update={"model": "gpt-4o-mini"})))
+    )
 
     assert seen["body"]["stream"] is True
     assert joined_text(chunks) == "Hello world"
@@ -115,6 +118,7 @@ def test_default_stream_sends_the_whole_answer_as_chunks():
 
 # ---------- Retries and fallback before the first chunk ----------
 
+
 class FailingStream(Provider):
     name = "failing-stream"
 
@@ -137,7 +141,9 @@ def test_open_stream_falls_back_before_the_first_chunk(monkeypatch):
     request = REQUEST.model_copy(update={"model": "primary"})
 
     async def scenario():
-        first, rest = await resilience.open_stream(request, ["backup"], max_attempts=2, base_delay=0)
+        first, rest = await resilience.open_stream(
+            request, ["backup"], max_attempts=2, base_delay=0
+        )
         return [first] + await collect(rest)
 
     chunks = asyncio.run(scenario())
@@ -148,6 +154,7 @@ def test_open_stream_falls_back_before_the_first_chunk(monkeypatch):
 
 
 # ---------- The endpoint ----------
+
 
 def test_streaming_endpoint_sends_sse_chunks_and_done(client):
     response = client.post("/v1/chat/completions", json=BODY)

@@ -11,6 +11,7 @@ from app.schemas import (
     Usage,
 )
 
+
 def estimate_tokens(text: str) -> int:
     """Rough token count: about 4 characters per token."""
     return max(1, len(text) // 4)
@@ -18,9 +19,10 @@ def estimate_tokens(text: str) -> int:
 
 class MockProvider(Provider):
     """A fake provider that answers instantly. Free, no API key. Used for tests and load tests."""
+
     name = "mock"
     stream_delay: float = 0.05  # seconds between streamed words, so streaming is visible
-    
+
     async def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
         last_message = request.messages[-1].content
         reply = f"Mock response to: {last_message}"

@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
@@ -7,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.tables import ApiKey
-
 
 KEY_PREFIX = "gw_"
 
@@ -20,6 +20,7 @@ def generate_api_key() -> str:
 def hash_api_key(key: str) -> str:
     """SHA-256 hash of a key, as 64 hex characters."""
     return hashlib.sha256(key.encode()).hexdigest()
+
 
 bearer_scheme = HTTPBearer(auto_error=False)
 

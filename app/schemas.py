@@ -41,6 +41,7 @@ class ChatCompletionResponse(BaseModel):
 
 # ---------- Streaming (Server-Sent Events) ----------
 
+
 class Delta(BaseModel):
     """The new piece of the answer in one streamed chunk."""
 

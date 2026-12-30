@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.rate_limit import enforce_token_limit
 from app.main import app
+from app.rate_limit import enforce_token_limit
 from app.tables import ApiKey
 
 

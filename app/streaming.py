@@ -130,7 +130,10 @@ async def _record_stream(
 
     logger.info(
         "Stream finished: status %s, first chunk %.0f ms, total %.0f ms, %d tokens",
-        status_code, first_chunk_ms, latency_ms, usage.total_tokens,
+        status_code,
+        first_chunk_ms,
+        latency_ms,
+        usage.total_tokens,
     )
     await record_token_usage(api_key, usage.total_tokens)
     await save_request_log(
