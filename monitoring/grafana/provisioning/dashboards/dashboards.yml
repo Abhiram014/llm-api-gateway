@@ -1,0 +1,9 @@
+# Tells Grafana to load every dashboard JSON file in /var/lib/grafana/dashboards.
+apiVersion: 1
+
+providers:
+  - name: llm-gateway
+    folder: ""
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

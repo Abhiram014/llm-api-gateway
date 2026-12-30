@@ -36,6 +36,10 @@ async def require_api_key(
     key_hash = hash_api_key(credentials.credentials)
     result = await session.execute(select(ApiKey).where(ApiKey.key_hash == key_hash))
     api_key = result.scalar_one_or_none()
+    # Give the connection back to the pool now, not at the end of the request.
+    # Otherwise each request holds one connection while it waits for a second one
+    # (semantic cache, request log), and under load the pool runs dry and deadlocks.
+    await session.close()
 
     if api_key is None or not api_key.is_active:
         raise HTTPException(status_code=401, detail="Invalid or inactive API key")

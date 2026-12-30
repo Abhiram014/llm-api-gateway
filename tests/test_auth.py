@@ -24,9 +24,13 @@ class FakeSession:
 
     def __init__(self, row):
         self.row = row
+        self.closed = False
 
     async def execute(self, statement):
         return FakeResult(self.row)
+
+    async def close(self):
+        self.closed = True
 
 
 def use_fake_database(row):
@@ -104,3 +108,25 @@ def test_hash_is_consistent_and_one_way():
     assert len(hash_api_key(key)) == 64
     assert key not in hash_api_key(key)
     assert generate_api_key() != generate_api_key()
+
+
+def test_auth_releases_db_connection_before_the_request_continues():
+    # Regression test: holding the auth connection for the whole request
+    # exhausted the pool under a 30-request burst (Day 10 flood).
+    key = generate_api_key()
+    session = FakeSession(
+        ApiKey(name="t", key_prefix="gw_t", key_hash=hash_api_key(key), is_active=True)
+    )
+
+    async def fake_get_session():
+        yield session
+
+    app.dependency_overrides[get_session] = fake_get_session
+
+    client.post(
+        "/v1/chat/completions",
+        json=CHAT_BODY,
+        headers={"Authorization": f"Bearer {key}"},
+    )
+
+    assert session.closed
