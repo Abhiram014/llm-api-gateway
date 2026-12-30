@@ -35,3 +35,16 @@ def no_real_semantic_cache(monkeypatch):
 
     monkeypatch.setattr("app.main.find_similar", always_miss)
     monkeypatch.setattr("app.main.save_semantic", skip_save)
+
+@pytest.fixture(autouse=True)
+def no_real_stream_bookkeeping(monkeypatch):
+    """Streaming tests shouldn't write logs to Postgres or charge tokens in Redis."""
+
+    async def skip_log(**fields):
+        return None
+
+    async def skip_usage(api_key, tokens_used):
+        return None
+
+    monkeypatch.setattr("app.streaming.save_request_log", skip_log)
+    monkeypatch.setattr("app.streaming.record_token_usage", skip_usage)

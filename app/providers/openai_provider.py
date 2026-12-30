@@ -1,7 +1,9 @@
+from collections.abc import AsyncIterator
+
 import httpx
 
-from app.providers.base import Provider, post_json
-from app.schemas import ChatCompletionRequest, ChatCompletionResponse
+from app.providers.base import Provider, post_json, stream_sse_chunks
+from app.schemas import ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse
 
 
 class OpenAIProvider(Provider):
@@ -20,16 +22,26 @@ class OpenAIProvider(Provider):
         self.api_key = api_key
         self.client = client or httpx.AsyncClient(timeout=timeout)
 
-    async def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
+    def _headers(self) -> dict:
         headers = {}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
 
+    async def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
+        body = request.model_dump(exclude_none=True)
+        body["stream"] = False
         data = await post_json(
-            self.client,
-            self.name,
-            f"{self.base_url}/chat/completions",
-            headers,
-            request.model_dump(exclude_none=True),
+            self.client, self.name, f"{self.base_url}/chat/completions", self._headers(), body
         )
         return ChatCompletionResponse.model_validate(data)
+
+    async def stream(self, request: ChatCompletionRequest) -> AsyncIterator[ChatCompletionChunk]:
+        """Real streaming: ask the server for SSE and pass each chunk straight through."""
+        body = request.model_dump(exclude_none=True)
+        body["stream"] = True
+        body["stream_options"] = {"include_usage": True}
+        async for chunk in stream_sse_chunks(
+            self.client, self.name, f"{self.base_url}/chat/completions", self._headers(), body
+        ):
+            yield chunk

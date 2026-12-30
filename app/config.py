@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     # Example values only: check the providers' pricing pages and update.
     model_prices: dict[str, list[float]] = {
         "gpt-4o-mini": [0.15, 0.60],
-        "claude-3-5-haiksu-latest": [0.80, 4.00],
+        "claude-3-5-haiku-latest": [0.80, 4.00],
     }
 
     # Exact-match cache

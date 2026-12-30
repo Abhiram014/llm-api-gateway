@@ -17,6 +17,7 @@ from fastapi import BackgroundTasks
 
 from app.costs import calculate_cost
 from app.usage_log import save_request_log
+from app.streaming import stream_chat
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -49,6 +50,10 @@ async def chat_completions(
         get_provider(request.model)
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error))
+
+    if request.stream:
+        # Streams skip both caches: they are answered live, word by word.
+        return await stream_chat(request, api_key, started)
 
     use_cache = settings.cache_enabled and is_cacheable(request)
 

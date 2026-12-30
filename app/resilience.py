@@ -1,9 +1,10 @@
 import asyncio
 import logging
 import random
+from collections.abc import AsyncIterator
 
 from app.providers.base import Provider, ProviderError
-from app.schemas import ChatCompletionRequest, ChatCompletionResponse
+from app.schemas import ChatCompletionChunk, ChatCompletionRequest, ChatCompletionResponse
 from app.providers.registry import get_provider
 
 from app.circuit_breaker import CircuitBreaker
@@ -73,5 +74,60 @@ async def complete_with_fallback(request: ChatCompletionRequest,fallback_models:
 
         breaker.record_success()
         return response
+
+    raise last_error
+
+
+async def open_stream(
+    request: ChatCompletionRequest,
+    fallback_models: list[str],
+    max_attempts: int = 3,
+    base_delay: float = 0.5,
+) -> tuple[ChatCompletionChunk, AsyncIterator[ChatCompletionChunk]]:
+    """Start a stream from the first model that produces a first chunk.
+
+    Retries, fallback and the circuit breaker only work BEFORE the first chunk: once a chunk
+    has been sent to the app, the 200 status is already out and we can't switch providers.
+    Returns (first_chunk, rest_of_stream).
+    """
+    models = [request.model, *fallback_models]
+    last_error = None
+
+    for model in models:
+        provider = get_provider(model)
+        breaker = get_breaker(provider.name)
+
+        if not breaker.allow_request():
+            logger.warning("Circuit open for %s: skipping %s", provider.name, model)
+            last_error = ProviderError(provider.name, "circuit open (recently failing)", retryable=True)
+            continue
+
+        attempt_request = request.model_copy(update={"model": model})
+        for attempt in range(1, max_attempts + 1):
+            chunks = provider.stream(attempt_request)
+            try:
+                first = await anext(chunks)
+            except StopAsyncIteration:
+                last_error = ProviderError(provider.name, "returned an empty stream", retryable=True)
+                break
+            except ProviderError as error:
+                last_error = error
+                if not error.retryable or attempt == max_attempts:
+                    break
+                delay = random.uniform(0, base_delay * 2 ** (attempt - 1))
+                logger.warning(
+                    "%s (stream attempt %d/%d), retrying in %.2fs", error, attempt, max_attempts, delay
+                )
+                await asyncio.sleep(delay)
+                continue
+
+            breaker.record_success()
+            return first, chunks
+
+        breaker.record_failure()
+        logger.warning(
+            "Model %s failed to start streaming (%s); breaker for %s is %s",
+            model, last_error, provider.name, breaker.state,
+        )
 
     raise last_error
