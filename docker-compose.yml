@@ -53,6 +53,31 @@ services:
     depends_on:
       - prometheus
 
+  gateway:
+    # Built from the Dockerfile in this folder. Only starts with: docker compose --profile app up
+    build: .
+    image: llm-gateway
+    container_name: gateway-app
+    profiles: ["app"]
+    env_file: .env
+    environment:
+      # Inside Docker, other containers are reached by their service name, not localhost.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      REDIS_HOST: redis
+      # Ollama runs on your laptop, outside Docker.
+      OLLAMA_BASE_URL: http://host.docker.internal:11434/v1
+      OLLAMA_EMBED_URL: http://host.docker.internal:11434/api/embed
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   prometheus_data:

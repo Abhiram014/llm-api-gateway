@@ -6,6 +6,9 @@ scrape_configs:
   - job_name: llm-gateway
     metrics_path: /metrics
     static_configs:
-      # The gateway runs on your laptop (not in Docker), so Prometheus reaches it through
-      # host.docker.internal, Docker's name for "the computer I'm running on".
-      - targets: ["host.docker.internal:8000"]
+      # Two places the gateway can run; only one at a time (both use port 8000), so the
+      # other target shows DOWN on the Targets page, which is expected.
+      # 1) On your laptop with uvicorn: reached through host.docker.internal,
+      #    Docker's name for "the computer I'm running on".
+      # 2) In Docker (docker compose --profile app up): reached by its service name.
+      - targets: ["host.docker.internal:8000", "gateway:8000"]
