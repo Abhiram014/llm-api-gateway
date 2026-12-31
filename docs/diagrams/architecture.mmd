@@ -1,0 +1,59 @@
+flowchart TB
+    subgraph Clients["👤 Clients"]
+        direction LR
+        SDK["OpenAI SDK app<br/><i>only base_url changes</i>"]
+        CLI["curl · scripts · load tester"]
+    end
+
+    subgraph GW["⚙️ LLM Gateway · FastAPI in Docker"]
+        direction LR
+        AUTH["🔑 Auth<br/>hashed API keys"] --> RL["🚦 Rate limiter<br/>requests + tokens/min"]
+        RL --> RT["🧭 Router<br/>model: auto"]
+        RT --> EC["⚡ Exact cache"]
+        EC --> SC["🧠 Semantic cache<br/>+ look-alike guards"]
+        SC --> RES["🛡️ Resilience<br/>retries · fallback<br/>circuit breakers"]
+    end
+
+    subgraph Prov["🤖 Model providers"]
+        direction LR
+        OAI["OpenAI<br/>gpt-4o-mini"]
+        ANT["Anthropic<br/>claude-3-5-haiku"]
+        OLL["Ollama · local<br/>llama3.2:1b<br/>nomic-embed-text"]
+        MOCK["Mock<br/>tests · load tests"]
+    end
+
+    subgraph Data["🗄️ Data"]
+        direction LR
+        RD[("🟥 Redis<br/>token buckets<br/>exact cache")]
+        PG[("🐘 Postgres + pgvector<br/>API keys · request logs<br/>semantic cache")]
+    end
+
+    subgraph Obs["📈 Observability"]
+        direction LR
+        PROM["Prometheus<br/>scrapes /metrics · 5 s"] --> GRAF["Grafana<br/>9-panel dashboard"]
+    end
+
+    Clients -- "OpenAI-format requests<br/>(JSON or SSE stream)" --> GW
+    RES -- "translated per provider" --> Prov
+    GW -. "limits · cache" .-> RD
+    GW -. "keys · logs · vectors" .-> PG
+    SC -. "embeddings" .-> OLL
+    PROM -. "pull" .-> GW
+
+    classDef client fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef gw fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#3b0764
+    classDef cache fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef data fill:#ffedd5,stroke:#ea580c,stroke-width:2px,color:#7c2d12
+    classDef prov fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+    classDef obs fill:#fce7f3,stroke:#db2777,stroke-width:2px,color:#831843
+    class SDK,CLI client
+    class AUTH,RL,RT,RES gw
+    class EC,SC cache
+    class PG,RD data
+    class OAI,ANT,OLL,MOCK prov
+    class PROM,GRAF obs
+    style Clients fill:#eff6ff,stroke:#93c5fd
+    style GW fill:#f5f3ff,stroke:#a78bfa,stroke-width:2px
+    style Data fill:#fff7ed,stroke:#fdba74
+    style Prov fill:#f0fdf4,stroke:#86efac
+    style Obs fill:#fdf2f8,stroke:#f9a8d4

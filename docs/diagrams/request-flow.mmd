@@ -1,0 +1,35 @@
+flowchart TD
+    A(["📨 POST /v1/chat/completions"]) --> B{"🔑 Valid<br/>key?"}
+    B -- "no" --> E401["❌ 401 Unauthorized"]
+    B -- "database down" --> E503["⚠️ 503 Database unavailable"]
+    B -- "yes" --> C{"🚦 Within<br/>limits?"}
+    C -- "no" --> E429["⛔ 429 Too Many Requests<br/>+ Retry-After"]
+    C -- "yes" --> D{"🧭 auto?"}
+    D -- "yes" --> R["Router scores the prompt<br/>easy → llama3.2:1b · hard → gpt-4o-mini<br/>adds X-Router-* headers"]
+    D -- "no" --> S
+    R --> S{"📡 stream?"}
+    S -- "yes" --> ST["Stream SSE chunks<br/>retries + fallback only before 1st chunk"]
+    S -- "no" --> F{"⚡ Exact<br/>hit?"}
+    F -- "yes" --> H1["✅ 200 from cache<br/>no model call"]
+    F -- "no" --> G{"🧠 Semantic<br/>cache hit?"}
+    G -- "yes" --> H2["✅ 200 from semantic cache<br/>cosine ≥ 0.82 + guards passed"]
+    G -- "no" --> K{"🔌 Breaker<br/>open?"}
+    K -- "open: skip" --> FB
+    K -- "closed" --> P["🤖 Call the provider<br/>up to 3 tries · backoff + jitter"]
+    P -- "success" --> OK["✅ 200 · save to both caches<br/>log tokens, cost, latency"]
+    P -- "failed" --> FB{"↪️ Fallback<br/>left?"}
+    FB -- "yes" --> K
+    FB -- "no" --> E502["❌ 502 All providers failed"]
+
+    classDef start fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef decision fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#3b0764
+    classDef step fill:#f1f5f9,stroke:#64748b,stroke-width:2px,color:#0f172a
+    classDef ok fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+    classDef bad fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    classDef warn fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    class A start
+    class B,C,D,S,F,G,K,FB decision
+    class R,ST,P step
+    class H1,H2,OK ok
+    class E401,E502 bad
+    class E429,E503 warn

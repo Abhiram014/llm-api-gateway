@@ -1,152 +1,188 @@
 # LLM API Gateway
 
 [![CI](https://github.com/Abhiram014/llm-api-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/Abhiram014/llm-api-gateway/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-An OpenAI-compatible gateway that sits between applications and LLM providers (OpenAI, Anthropic, local Ollama models). It adds API-key auth, rate limiting, caching, automatic failover, smart model routing, streaming, and observability, so applications get one reliable endpoint instead of talking to each provider directly.
-
-Any OpenAI SDK works by changing only `base_url`.
+**One front door for AI models.** Apps send all their AI requests here, and the gateway handles security, cost control, speed, and keeping things running when a model breaks. It speaks OpenAI's API format, so any OpenAI SDK works by changing one line, and it can send requests to OpenAI, Anthropic (Claude) or local models (Ollama) behind the scenes.
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="gw_...")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="gw_...")  # the only change
 reply = client.chat.completions.create(
     model="auto",  # or "llama3.2:1b", "gpt-4o-mini", "claude-3-5-haiku-latest", "mock"
     messages=[{"role": "user", "content": "What is a token bucket?"}],
 )
 ```
 
-## Measured results
+## Contents
 
-All numbers come from my own runs on one laptop (a single uvicorn process, with the load generator on the same machine). Raw results: [`results/load_tests.jsonl`](results/load_tests.jsonl).
+[Problem](#the-problem-it-solves) · [Architecture](#architecture) · [Results](#results) · [Features](#features) · [See it working](#see-it-working) · [Quick start](#quick-start) · [Request flow](#how-a-request-flows) · [Failures](#staying-up-when-things-break) · [What testing found](#what-testing-found) · [Design decisions](#design-decisions) · [Project structure](#project-structure) · [Limitations](#limitations-and-future-work) · [Tech stack](#tech-stack)
 
-| What | Result |
+## The problem it solves
+
+| Without a gateway | With this gateway |
 |---|---|
-| Gateway throughput (Mock model, 20 concurrent users) | **291 requests/s, p50 65 ms, p95 92 ms**, 100% success |
-| Gateway work per request | **~3.4 ms**, under 1% of a real model call (~5.8 s for local Llama) |
-| Exact cache on a local Llama model | throughput **0.3 → 98 requests/s**, p50 **5.8 s → 183 ms** |
-| Provider killed in the middle of a load test | **100% of 1,606 requests succeeded** via fallback; without fallback, every request after the kill failed |
-| Circuit breaker | once open, requests skip the dead provider: latency **~7.5 s → under 10 ms** |
-| Semantic cache on 25 labelled look-alike pairs | **84% paraphrase hits, 0% false hits** (the similarity threshold alone gave 48% false hits) |
-| Model router on 20 held-out prompts | **85% accuracy**, no easy prompt sent to the expensive model; **~50% lower API cost** than always using the strong model |
-
-## Features
-
-- **OpenAI-compatible API**: `POST /v1/chat/completions`, including `stream: true` (Server-Sent Events in OpenAI's chunk format).
-- **Multiple providers** behind one interface: OpenAI, Anthropic (requests and responses translated both ways), Ollama (local models), and a Mock provider for tests.
-- **API keys**: generated with `secrets`, shown once, stored only as SHA-256 hashes.
-- **Rate limiting** per key, by requests and by LLM tokens per minute: two token buckets in Redis, updated atomically by a Lua script. Returns 429 with `Retry-After`.
-- **Resilience**: retries with exponential backoff and jitter, fallback models, and a per-provider circuit breaker (opens after 5 failures, half-open probe after 30 s).
-- **Caching**: an exact-match cache in Redis, and a semantic cache in Postgres + pgvector (cosine similarity on `nomic-embed-text` embeddings, HNSW index) with guards against negations and one-word flips.
-- **Smart routing**: `"model": "auto"` scores each prompt with explainable rules and sends easy prompts to a cheap local model and hard ones to a stronger model. The choice and its reasons come back in `X-Router-*` headers.
-- **Usage and cost logging**: every request is logged to Postgres with tokens, estimated cost and latency.
-- **Observability**: Prometheus metrics at `/metrics`, a provisioned Grafana dashboard (traffic, p50/p95/p99 latency, errors, 429s, cache hit rate, fallbacks, circuit breaker state, tokens), `/health` (liveness) and `/ready` (readiness).
-- **Engineering**: 75 tests, GitHub Actions CI (lint, format check, tests with Redis), ruff, and Docker Compose for everything.
+| Every app talks to each AI provider separately | Every app uses one endpoint, in one format |
+| If a provider goes down, the app breaks | It retries, then switches to a backup model |
+| Repeated questions cost money every time | Repeated (and reworded) questions come from a cache, instantly |
+| One user can use up the whole budget | Each API key has request and token limits |
+| Every request goes to the expensive model | `"model": "auto"` sends easy questions to a cheap model |
+| No idea what is used, spent, or failing | Every request's cost is logged and shown on a live dashboard |
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    Client["Client<br/>(any OpenAI SDK)"] --> Auth
+![Architecture diagram](docs/images/architecture.png)
 
-    subgraph Gateway["Gateway (FastAPI)"]
-        Auth["Auth<br/>hashed API keys"] --> Limit["Rate limiter<br/>requests + tokens"]
-        Limit --> Router["Router<br/>model: auto"]
-        Router --> Exact["Exact cache"]
-        Exact -->|miss| Semantic["Semantic cache"]
-        Semantic -->|miss| Resilience["Retries · fallback<br/>circuit breaker"]
-    end
+Each request passes through six stages in order, cheapest first: an exact cache hit never pays for an embedding or a model call. Redis holds the rate-limit buckets and the exact cache; Postgres holds API keys, request logs and the semantic cache's vectors. Prometheus collects metrics and Grafana shows them.
 
-    Resilience --> Providers["OpenAI · Anthropic<br/>Ollama · Mock"]
-    Auth -.-> PG[("Postgres<br/>keys · logs · pgvector")]
-    Semantic -.-> PG
-    Limit -.-> Redis[("Redis<br/>buckets · cache")]
-    Exact -.-> Redis
-    Prom["Prometheus"] -.->|scrapes /metrics| Gateway
-    Prom --> Grafana["Grafana"]
-```
+## Results
 
-A request passes through each stage in order. Cheap checks run first: an exact-cache hit never pays for an embedding or a model call. Redis failures fail open (requests continue without limits or caching), while a Postgres failure returns 503, because keys can't be checked.
+All measured by me, on one laptop. Raw data: [`results/load_tests.jsonl`](results/load_tests.jsonl).
 
-## Dashboard
+- **Kept answering 100% of requests when the AI model crashed** mid-test (1,606 of 1,606); without the fallback, every request after the crash failed.
+- **Handles ~290 requests per second** at 65 ms median latency; the gateway's own work is ~3 ms per request, under 1% of a real model call.
+- **Repeated questions served ~330× faster** from the cache on a local Llama model (0.3 → 98 requests/s).
+- **Smart routing cuts API cost ~50%**, with 85% routing accuracy on prompts it was never tuned on.
+- **The semantic cache catches 84% of reworded questions with 0 wrong answers** on labelled look-alike pairs (the similarity score alone gave 48% wrong answers).
 
-Flooding the gateway: 429s from the rate limiter appear alongside successful requests.
+| Test | Users | Requests/s | p50 | p95 | Success |
+|---|---|---|---|---|---|
+| Mock model, caches off (gateway overhead) | 20 | 291 | 65 ms | 92 ms | 100% |
+| Mock model, exact cache hits | 20 | 290 | 66 ms | 92 ms | 100% |
+| Mock model, semantic-cache misses | 20 | 17 | 1,153 ms | 1,335 ms | 100% |
+| Llama 3.2 1B, caches off | 4 | 0.3 | 5,834 ms | 32,398 ms | 100% |
+| Llama 3.2 1B, exact cache hits | 20 | 98 | 183 ms | 359 ms | 100% |
+| Ollama killed mid-run, with fallback | 4 | 27 | 47 ms | 83 ms | 100% |
+| Ollama killed mid-run, no fallback | 4 | — | — | — | 0.15% |
+
+Setup: a single uvicorn process on a Windows laptop, with the load generator on the same machine (they compete for CPU). p50 = half of requests were faster; p95 = 95% were faster. With 20 users, most of the 65 ms is waiting in line: 20 users ÷ 291 requests/s ≈ 69 ms (Little's law). The cost figure assumes 300-token answers and counts the local model as $0 in API cost.
+
+## Features
+
+| Feature | What it means | Example |
+|---|---|---|
+| OpenAI-compatible API | Works with existing OpenAI tools and SDKs | Change `base_url`, nothing else |
+| Multiple providers | One format in, translated for each provider | Ask for `claude-3-5-haiku-latest` in OpenAI's format |
+| Streaming | Answers arrive word by word (Server-Sent Events) | `stream: true`, as with OpenAI |
+| API keys | Only known apps can use it; keys are stored only as SHA-256 hashes | A missing or revoked key gets 401 |
+| Rate limiting | Limits per key on requests and tokens per minute (Redis token buckets, updated atomically by a Lua script) | The 21st request in a minute gets 429 with `Retry-After` |
+| Retries and fallback | Failed calls retry with backoff, then a backup model answers | Llama down → Mock answers |
+| Circuit breaker | Stops calling a provider that keeps failing, tests it again later | After 5 failures, skip it for 30 s |
+| Exact cache | Identical questions are answered from Redis | Same question twice → the second takes ~1 ms of work |
+| Semantic cache | Reworded questions are answered from pgvector, with guards against look-alikes | "Explain Redis" matches "What is Redis?", "Don't cancel" never matches "Cancel" |
+| Smart router | `"model": "auto"` picks a cheap or strong model and explains why in headers | Code question → `X-Router-Reasons: code` |
+| Usage and cost logs | Tokens, cost and latency of every request in Postgres | Spend per key, errors per model |
+| Monitoring | Prometheus metrics, a Grafana dashboard, `/health` and `/ready` | p95 latency, cache hit rate, breaker state |
+| Engineering | 75 tests, CI on every push (lint, format, tests with Redis), Docker Compose | One command runs everything |
+
+## See it working
+
+Flooding the gateway: the rate limiter answers 429 alongside the successful requests.
 
 ![Grafana dashboard during a flood](docs/images/dashboard-flood.png)
 
-Killing the local model provider: fallbacks rise and the circuit breaker opens.
+Killing the local model mid-traffic: fallbacks rise and the circuit breaker opens.
 
 ![Grafana dashboard during a provider outage](docs/images/dashboard-outage.png)
 
-## Run it
+## Quick start
 
-Requirements: Docker, and [Ollama](https://ollama.com) for local models.
-
-```bash
-# 1. Local models
-ollama pull llama3.2:1b
-ollama pull nomic-embed-text
-
-# 2. Settings
-cp .env.example .env            # then set your own Postgres password
-
-# 3. Start everything: gateway, Postgres, Redis, Prometheus, Grafana
-docker compose --profile app up -d --build
-
-# 4. Create an API key (shown once), then put it in .env as GATEWAY_API_KEY
-docker compose exec gateway python -m scripts.create_api_key demo
-```
-
-Then:
-
-- API docs: http://localhost:8000/docs
-- Readiness: http://localhost:8000/ready
-- Grafana: http://localhost:3000 (admin / admin), dashboard "LLM Gateway"
-- Prometheus targets: http://localhost:9090/targets
-
-### Try it
-
-No Ollama? The `mock` model answers instantly, so you can try the gateway with only Docker:
+You need Docker, and [Ollama](https://ollama.com) for local models.
 
 ```bash
-curl http://localhost:8000/v1/chat/completions \
-  -H "Authorization: Bearer $GATEWAY_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"model": "mock", "messages": [{"role": "user", "content": "Hello!"}]}'
+ollama pull llama3.2:1b && ollama pull nomic-embed-text     # local models
+cp .env.example .env                                        # then set your own Postgres password
+docker compose --profile app up -d --build                  # gateway, Postgres, Redis, Prometheus, Grafana
+docker compose exec gateway python -m scripts.create_api_key demo   # shown once: put it in .env as GATEWAY_API_KEY
 ```
 
-With `"model": "auto"`, the response headers show what the router chose and why:
+Then open the API docs at http://localhost:8000/docs, readiness at http://localhost:8000/ready, Grafana at http://localhost:3000 (admin / admin, dashboard "LLM Gateway") and Prometheus at http://localhost:9090/targets. OpenAI and Anthropic are optional: set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in `.env`; without them, those requests fall back to the local model.
+
+**Try it.** The `mock` model needs no Ollama. With `"model": "auto"`, the response headers show what the router chose and why:
 
 ```bash
 curl -i http://localhost:8000/v1/chat/completions \
-  -H "Authorization: Bearer $GATEWAY_API_KEY" \
-  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $GATEWAY_API_KEY" -H "Content-Type: application/json" \
   -d '{"model": "auto", "messages": [{"role": "user", "content": "Write a Python function that checks if a number is prime."}]}'
 ```
-
 ```
 HTTP/1.1 200 OK
 x-router-model: gpt-4o-mini
 x-router-difficulty: hard
 x-router-reasons: code
-...
 ```
 
-On Windows PowerShell, use `python -m scripts.try_router` instead.
+On Windows PowerShell, run `python -m scripts.try_router` instead.
 
-OpenAI and Anthropic are optional: set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in `.env`. Without them, requests for those models fall back to the local model.
-
-### Development
+**Develop locally:**
 
 ```bash
-python -m venv .venv && .venv\Scripts\activate   # Windows; source .venv/bin/activate elsewhere
+python -m venv .venv && .venv\Scripts\activate    # Windows; source .venv/bin/activate elsewhere
 pip install -r requirements.txt
-docker compose up -d                              # infrastructure only
+docker compose up -d                               # infrastructure only
 python -m uvicorn app.main:app --reload --host 0.0.0.0
 python -m pytest
 ```
 
-### Scripts
+## How a request flows
+
+![Request flow diagram](docs/images/request-flow.png)
+
+The key is checked first, then the limits. `"auto"` is turned into a real model before anything else, so caching, fallback and logging all work with that model. Then the cheap checks: the exact cache, then the semantic cache (cosine similarity ≥ 0.82 on `nomic-embed-text` embeddings with an HNSW index, plus a negation guard and a minimal-edit guard). Only on a miss is a model called. Answers are saved to both caches and logged in the background, so the user doesn't wait.
+
+## Staying up when things break
+
+![Circuit breaker diagram](docs/images/circuit-breaker.png)
+
+- **A model fails:** up to 3 attempts with exponential backoff and jitter, then the next fallback model (for example `gpt-4o-mini` → `llama3.2:1b` → `mock`). The response's `model` field shows who really answered.
+- **A model keeps failing:** its circuit breaker opens after 5 failures, so requests skip it instantly instead of waiting (~7.5 s → under 10 ms). After 30 s, one test request checks whether it's back.
+- **Redis is down:** the rate limiter and exact cache are skipped (fail open), so requests still work; `/ready` reports "degraded".
+- **Postgres is down:** requests get 503, because keys can't be checked (fail closed); `/ready` reports "not ready".
+- **A stream breaks midway:** retries and fallback only happen before the first chunk, because the 200 status is already sent; afterwards the failure becomes an error event inside the stream.
+
+## What testing found
+
+- **A deadlock under load.** 30 requests at once all timed out: auth held a database connection for the whole request while the semantic cache waited for a second one, so the 15-connection pool ran dry. Fixed by giving the auth connection back right after the key lookup, not by enlarging the pool, with a regression test.
+- **The semantic cache is the bottleneck on misses.** It caps throughput at ~17 requests/s, because each miss makes two embedding calls that Ollama handles one at a time. Worth it in front of a multi-second model, a slowdown in front of a fast one.
+- **Embeddings miss one-word flips.** "Cancel my order" vs "Don't cancel my order" scored higher than a real paraphrase, so a threshold alone served wrong answers to about half the look-alikes; the guards brought that to zero, checked on held-out pairs.
+- **The router looked perfect on the prompts it was written on (40/40)** but scored 17/20 on held-out prompts: keyword rules miss hard prompts with unfamiliar words.
+
+## Design decisions
+
+- **Fail open for limits, fail closed for auth:** availability matters more than strict limits, but unknown keys must never get in.
+- **Cheapest check first:** exact cache, then semantic cache, then the model.
+- **Fallback answers are never cached**, so a degraded answer isn't served after the provider recovers.
+- **Explainable routing rules before a trained model:** every decision lists its reasons, runs in microseconds, and needs no training data.
+- **Measured on labelled data with held-out sets** (semantic cache, router), so the numbers aren't tuned to the test.
+- **Metrics label paths by route template**, so random URLs can't create unlimited time series.
+- **Secrets are never baked into the Docker image:** `.env` is passed at runtime.
+
+## Project structure
+
+```
+app/
+  main.py              # chat endpoint: router → caches → providers; /health, /ready, /metrics
+  auth.py              # API keys: generation, hashing, the Bearer-key check
+  rate_limit.py        # per-key token buckets (requests and tokens per minute)
+  router.py            # "model": "auto": explainable easy/hard scoring
+  cache.py             # exact-match cache (Redis)
+  semantic_cache.py    # semantic cache (pgvector) with look-alike guards
+  resilience.py        # retries, fallback models, circuit breakers
+  circuit_breaker.py   # closed → open → half-open state machine
+  streaming.py         # Server-Sent Events in OpenAI's chunk format
+  providers/           # OpenAI, Anthropic, Ollama and Mock adapters
+  metrics.py           # Prometheus metrics and middleware
+  health.py            # readiness checks for Postgres, Redis and Ollama
+  usage_log.py, costs.py  # request logging with tokens, cost and latency
+monitoring/            # Prometheus config and the Grafana dashboard
+docs/                  # diagrams (images and Mermaid sources) and screenshots
+scripts/               # load test, outage demo, evaluations, demos
+tests/                 # 75 tests (pytest)
+results/               # raw load-test results
+```
 
 | Script | What it shows |
 |---|---|
@@ -155,53 +191,16 @@ python -m pytest
 | `python -m scripts.flood` | Rate limiting under a burst |
 | `python -m scripts.try_router` | What `"model": "auto"` chose and why |
 | `python -m scripts.eval_router` | Router accuracy and cost on labelled prompts |
-| `python -m scripts.eval_semantic_cache` | Semantic cache hits and false hits on labelled pairs |
+| `python -m scripts.eval_semantic_cache` | Semantic cache hits and wrong answers on labelled pairs |
 | `python -m scripts.try_streaming` | Streaming with the official OpenAI SDK |
-
-## Design decisions
-
-- **Rate limiting fails open, auth fails closed.** If Redis is down, requests continue without limits; if Postgres is down, the gateway returns 503 rather than accept keys it can't check.
-- **Retries and fallback only before the first streamed chunk.** After that the 200 status is already sent, so a mid-stream failure becomes an error event in the stream.
-- **The semantic cache is guarded, not just thresholded.** Embeddings scored "Cancel my order" vs "Don't cancel my order" higher than a real paraphrase, so a negation guard and a minimal-edit guard block look-alikes. Measured on labelled pairs, with a held-out set to avoid overfitting.
-- **Explainable routing rules before a trained model.** Every decision lists its reasons, runs in microseconds, and needs no training data. Evaluated on held-out prompts the rules were never tuned on.
-- **Fallback answers are never cached**, so a degraded answer isn't served after the provider recovers.
-- **Metrics label paths by route template**, so unknown URLs can't create unlimited time series.
-
-## What load testing found
-
-- **Connection-pool exhaustion.** 30 concurrent requests deadlocked: auth held a database connection for the whole request while the semantic cache needed a second one. Fixed by releasing the auth connection right after the key lookup (not by enlarging the pool), with a regression test.
-- **The semantic cache caps throughput on misses** at ~17 requests/s, because each miss makes two embedding calls that Ollama handles one at a time. Worth it in front of a multi-second model; a bottleneck in front of a fast one.
 
 ## Limitations and future work
 
-- Semantic cache: embed once per miss (reuse the lookup embedding when saving), a time limit that skips the check when the embedding service is busy, and a separate embedding service.
-- Router: keyword rules miss hard prompts that use unfamiliar words (3 of 10 held-out hard prompts); next step is a small trained classifier.
-- Single process: metrics would need Prometheus multiprocess mode for several workers.
-- Schema changes are applied at startup and by hand; production would use Alembic migrations.
-- Not deployed to a cloud server yet; everything runs locally with Docker Compose.
-
-## Project structure
-
-```
-app/
-  main.py              # the chat endpoint: router → caches → providers, plus /health, /ready, /metrics
-  auth.py              # API keys: generation, SHA-256 hashing, the Bearer-key check
-  rate_limit.py        # per-key token buckets (requests and tokens per minute)
-  router.py            # "model": "auto": explainable easy/hard scoring
-  cache.py             # exact-match cache (Redis)
-  semantic_cache.py    # semantic cache (pgvector) with negation and minimal-edit guards
-  resilience.py        # retries with backoff and jitter, fallback models, circuit breakers
-  circuit_breaker.py   # closed → open → half-open state machine
-  streaming.py         # Server-Sent Events in OpenAI's chunk format
-  providers/           # OpenAI, Anthropic, Ollama and Mock adapters behind one interface
-  metrics.py           # Prometheus metrics and middleware
-  health.py            # readiness checks for Postgres, Redis and Ollama
-  usage_log.py, costs.py  # request logging with tokens, cost and latency
-monitoring/            # Prometheus config and the provisioned Grafana dashboard
-scripts/               # load test, outage demo, evaluations, demos
-tests/                 # 75 tests (pytest)
-results/               # raw load-test results behind the numbers above
-```
+- **Semantic cache:** embed once per miss (reuse the lookup embedding when saving), skip the check when the embedding service is busy, and move embeddings to a separate service.
+- **Router:** 3 of 10 held-out hard prompts were sent to the cheap model; next step is a small trained classifier.
+- **Anthropic adapter:** tested against mocked responses, not the live API.
+- **Scaling:** one process today; several workers would need Prometheus multiprocess mode.
+- **Operations:** schema changes by hand instead of Alembic migrations; not deployed to a cloud server yet.
 
 ## Tech stack
 

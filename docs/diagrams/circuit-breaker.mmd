@@ -1,0 +1,18 @@
+stateDiagram-v2
+    direction TB
+    [*] --> Closed
+    Closed --> Open: 5 failures in a row
+    Open --> HalfOpen: 30 s cool-down passes
+    HalfOpen --> Closed: test request succeeds
+    HalfOpen --> Open: test request fails
+
+    Closed: 🟢 Closed<br/>calls go through<br/>a success resets the count
+    Open: 🔴 Open<br/>provider skipped instantly<br/>fallback model answers
+    HalfOpen: 🟡 Half-open<br/>one test request<br/>is let through
+
+    classDef closed fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+    classDef open fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    classDef half fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    class Closed closed
+    class Open open
+    class HalfOpen half
