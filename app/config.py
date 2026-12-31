@@ -20,7 +20,14 @@ class Settings(BaseSettings):
     retry_base_delay: float = 0.5
 
     # Fallbacks: model -> backup models to try, in order
-    fallback_models: dict[str, list[str]] = {"llama3.2:1b": ["mock"]}
+    fallback_models: dict[str, list[str]] = {
+        "llama3.2:1b": ["mock"],
+        "gpt-4o-mini": ["llama3.2:1b", "mock"],
+    }
+
+    # Router: "model": "auto" sends easy prompts to the cheap model, hard ones to the strong one
+    router_easy_model: str = "llama3.2:1b"
+    router_hard_model: str = "gpt-4o-mini"
 
     # Circuit breaker
     breaker_failure_threshold: int = 5

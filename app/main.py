@@ -1,7 +1,7 @@
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -10,11 +10,19 @@ from app.config import settings
 from app.costs import calculate_cost
 from app.db import engine
 from app.health import readiness
-from app.metrics import CACHE_HITS, FALLBACKS, TOKENS, metrics_middleware, metrics_response
+from app.metrics import (
+    CACHE_HITS,
+    FALLBACKS,
+    ROUTER_DECISIONS,
+    TOKENS,
+    metrics_middleware,
+    metrics_response,
+)
 from app.providers.base import ProviderError
 from app.providers.registry import get_provider
 from app.rate_limit import enforce_token_limit, record_token_usage
 from app.resilience import complete_with_fallback
+from app.router import route
 from app.schemas import ChatCompletionRequest, ChatCompletionResponse
 from app.semantic_cache import SCHEMA_STATEMENTS, find_similar, save_semantic
 from app.streaming import stream_chat
@@ -59,9 +67,24 @@ async def get_ready():
 async def chat_completions(
     request: ChatCompletionRequest,
     background_tasks: BackgroundTasks,
+    http_response: Response,
     api_key: ApiKey = Depends(enforce_token_limit),
 ) -> ChatCompletionResponse:
     started = time.perf_counter()
+
+    # "auto": the router picks the real model first, so caching, fallback and logging all
+    # work with that model. The headers tell the client what was chosen and why.
+    router_headers = {}
+    if request.model == "auto":
+        decision = route(request)
+        request = request.model_copy(update={"model": decision.model})
+        ROUTER_DECISIONS.labels(model=decision.model, difficulty=decision.difficulty).inc()
+        router_headers = {
+            "X-Router-Model": decision.model,
+            "X-Router-Difficulty": decision.difficulty,
+            "X-Router-Reasons": ", ".join(decision.reasons) or "none",
+        }
+        http_response.headers.update(router_headers)
 
     try:
         get_provider(request.model)
@@ -70,7 +93,9 @@ async def chat_completions(
 
     if request.stream:
         # Streams skip both caches: they are answered live, word by word.
-        return await stream_chat(request, api_key, started)
+        streaming_response = await stream_chat(request, api_key, started)
+        streaming_response.headers.update(router_headers)
+        return streaming_response
 
     use_cache = settings.cache_enabled and is_cacheable(request)
 

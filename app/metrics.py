@@ -20,6 +20,9 @@ FALLBACKS = Counter(
     ["requested_model", "served_model"],
 )
 TOKENS = Counter("gateway_tokens_total", "Tokens used, by model and kind", ["model", "kind"])
+ROUTER_DECISIONS = Counter(
+    "gateway_router_decisions_total", 'Models chosen for "model": "auto"', ["model", "difficulty"]
+)
 BREAKER_OPEN = Gauge(
     "gateway_circuit_breaker_open", "1 if the provider's circuit is open or half-open", ["provider"]
 )
