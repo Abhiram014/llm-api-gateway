@@ -130,3 +130,29 @@ def test_auth_releases_db_connection_before_the_request_continues():
     )
 
     assert session.closed
+
+
+class BrokenSession(FakeSession):
+    """Pretends the database is down: every lookup fails like a refused connection."""
+
+    async def execute(self, statement):
+        raise ConnectionRefusedError("Postgres is not running")
+
+
+def test_database_down_returns_503_and_still_releases_connection():
+    session = BrokenSession(None)
+
+    async def fake_get_session():
+        yield session
+
+    app.dependency_overrides[get_session] = fake_get_session
+
+    response = client.post(
+        "/v1/chat/completions",
+        json=CHAT_BODY,
+        headers={"Authorization": "Bearer gw_any_key"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database unavailable, try again shortly"
+    assert session.closed

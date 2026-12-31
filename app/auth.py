@@ -4,6 +4,7 @@ import secrets
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
@@ -34,12 +35,19 @@ async def require_api_key(
         raise HTTPException(status_code=401, detail="Missing API key")
 
     key_hash = hash_api_key(credentials.credentials)
-    result = await session.execute(select(ApiKey).where(ApiKey.key_hash == key_hash))
-    api_key = result.scalar_one_or_none()
-    # Give the connection back to the pool now, not at the end of the request.
-    # Otherwise each request holds one connection while it waits for a second one
-    # (semantic cache, request log), and under load the pool runs dry and deadlocks.
-    await session.close()
+    try:
+        result = await session.execute(select(ApiKey).where(ApiKey.key_hash == key_hash))
+        api_key = result.scalar_one_or_none()
+    except (SQLAlchemyError, OSError) as error:
+        # Postgres is down or unreachable: say so with 503 instead of crashing with 500.
+        raise HTTPException(
+            status_code=503, detail="Database unavailable, try again shortly"
+        ) from error
+    finally:
+        # Give the connection back to the pool now, not at the end of the request.
+        # Otherwise each request holds one connection while it waits for a second one
+        # (semantic cache, request log), and under load the pool runs dry and deadlocks.
+        await session.close()
 
     if api_key is None or not api_key.is_active:
         raise HTTPException(status_code=401, detail="Invalid or inactive API key")

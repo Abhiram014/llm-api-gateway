@@ -23,7 +23,10 @@ async def main(total: int):
             if response.status_code == 200:
                 who = response.json()["model"]
             else:
-                who = response.json()["detail"]
+                try:
+                    who = response.json()["detail"]
+                except ValueError:
+                    who = response.text[:40]
             print(
                 f"Request {i}: {response.status_code}  answered by: {who:<14} {elapsed_ms:6.0f} ms"
             )
